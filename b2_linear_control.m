@@ -1,0 +1,262 @@
+%% Control Engineering CW: Inverted Pendulum on a cart
+
+clearvars;
+close all;
+clc;
+
+set(groot, ...
+    'defaultFigureColor', 'white', ...
+    'defaultAxesColor', 'white', ...
+    'defaultAxesXColor', 'black', ...
+    'defaultAxesYColor', 'black', ...
+    'defaultAxesZColor', 'black', ...
+    'defaultTextColor', 'black', ...
+    'defaultAxesGridColor', [0.15 0.15 0.15], ...
+    'defaultAxesMinorGridColor', [0.5 0.5 0.5], ...
+    'defaultLegendColor', 'white', ...
+    'defaultLegendTextColor', 'black', ...
+    'defaultFigureInvertHardcopy', 'off', ...
+    'defaultTextInterpreter', 'latex', ...
+    'defaultAxesFontSize', 14, ...                  % Tick-label size
+    'defaultAxesLabelFontSizeMultiplier', 1.2);    % x/y-axis label size
+
+
+% todo: use pole function
+
+
+%% Define constants
+
+M = 1; % kg - Mass of the pendulum
+F = 1; % kg.s^-1 - Friction coefficient
+L = 1; % m - Effective pendulum length
+g = 9.81; % m.s^-2 - Gravitational acceleration
+
+% constant disturbance d_1 (square)
+d1_A = 0.5; % amplitude
+d1_T = 25; % half-period
+
+% reference signal d_2 (sinusoidal)
+alpha = 1; % magnitude
+omega = 0.1; % frequency
+
+% linearized system
+
+A = [0, 1, 0, 0;
+    0, -F/M, 0, 0;
+    0, 0, 0, 1;
+    0, F/(M*L), g/L, 0];
+
+B = [0; 1/M; 0; -1/(M*L)];
+
+P = [0, 0, 0; 
+    1/M, 0, 0;
+    0, 0, 0;
+    -1/(M*L), 0, 0];
+
+S = [0, 0, 0;
+    0, 0, 1;
+    0, -omega^2, 0];
+
+C = [1, 0, 0, 0];
+
+Q = [0, -1, 0];
+
+
+%% B2) Linear System Simulation
+
+% Full information Control Law Design
+R = [B, A*B, A^2*B, A^3*B];
+p_A = (A+eye(size(A)))^4; % desired polynomial 
+K = -[0, 0, 0, 1]*inv(R)*p_A; %#ok<MINV>
+
+Xi = -(omega^2)/(g+omega^2*L);
+Pi =    [0, 1, 0;
+         0, 0, 1;
+         0, Xi, 0;
+         0, 0, Xi];
+
+Gamma = [-1, -M*omega^2, F];
+
+% Simulation
+
+tSpan = [0 10000];
+x0 = [0, 0, 0, 0, ... % IC at 0
+    0.5, 0, alpha*omega]'; %d(0)
+opts = odeset('RelTol', 1e-9, 'AbsTol', 1e-9);
+
+[t,x] = ode45(@(t,x) odefun(t, x, ...
+    A, B, P, S, K, Pi, Gamma, d1_A, d1_T), ...
+    tSpan, x0, opts); %x = [s, s_dot, phi, phi_dot, d1, d2, d3]'
+
+x(:,5) = d1_A * (2*(mod(floor(t/d1_T),2) == 0) - 1);
+u = x(:,1:4)*K' + x(:,5:7)*(Gamma - K*Pi)';
+
+% Plot response
+Fontsize = 19;
+fontsize = 15;
+
+
+fig = figure('Color','w','Position',[100 100 700 700]);
+tl = tiledlayout(3,1,'TileSpacing','compact','Padding','compact');
+
+% cart displacement/ x(1)
+ax1 = nexttile; 
+hold(ax1,'on');
+h1 = plot(t, x(:, 6), 'LineWidth', 1.2, 'DisplayName', '$d_2$','Color','red');
+h2 = plot(t, x(:, 1), 'LineWidth', 1.2, 'DisplayName', '$s$', 'Color','blue');
+grid on; box on;
+ax1.TickLabelInterpreter = 'latex';
+ax1.GridLineStyle = '--';
+ax1.GridAlpha = 0.2;
+ax1.XMinorGrid = 'on';
+ax1.YMinorGrid = 'on';
+ax1.FontSize = fontsize;
+title('Cart Displacement and Reference Signal','FontSize', Fontsize);
+xlabel('Time (s)','FontSize', Fontsize);
+ylabel('$s$ (m)','FontSize', Fontsize);
+legend('Location', 'E', 'Interpreter','latex','FontSize', fontsize);
+
+ax2 = nexttile; % angular rotation
+hold(ax2,'on');
+h1 = plot(t, x(:, 3), 'LineWidth', 1.2, 'Color', 'blue');
+grid on; box on;
+ax2.TickLabelInterpreter = 'latex';
+ax2.GridLineStyle = '--';
+ax2.GridAlpha = 0.2;
+ax2.XMinorGrid = 'on';
+ax2.YMinorGrid = 'on';
+ax2.FontSize = fontsize;
+title('Pendulum Angular Rotation','FontSize',Fontsize);
+xlabel('Time (s)', 'Interpreter', 'latex','FontSize',Fontsize);
+ylabel('$\Phi$ (rad)', 'Interpreter', 'latex','FontSize',Fontsize);
+% legend('Location', 'SE');
+
+ax3 = nexttile; % input and disturbances
+hold(ax3,'on');
+h1 = plot(t, x(:, 5), 'LineWidth', 1.2, 'DisplayName', '$d_1$','Color','red');
+h2 = plot(t, u, 'LineWidth', 1.2, 'DisplayName', '$u$', 'Color','blue');
+grid on; box on;
+ax3.TickLabelInterpreter = 'latex';
+ax3.GridLineStyle = '--';
+ax3.GridAlpha = 0.2;
+ax3.XMinorGrid = 'on';
+ax3.YMinorGrid = 'on';
+ax3.FontSize = fontsize;
+title('Control Input and External Disturbance','FontSize',Fontsize);
+xlabel('Time (s)', 'Interpreter', 'latex','FontSize',Fontsize);
+ylabel('$u$ (N)', 'Interpreter', 'latex','FontSize',Fontsize);
+legend('Location', 'E', 'Interpreter','latex','FontSize',fontsize); 
+
+%}
+
+%print(fig,'fig/b2_response','-dpng','-r600');
+
+% Plot response
+
+%{
+figure
+plot(t, x(:,1)-x(:,6));
+grid on;
+xlabel('Time (s)');
+ylabel('tracking error (m)');
+title('tracking error: linear sys')
+
+
+
+figure %d2, d1, displacement state
+grid on;
+xlabel('Time (s)');
+ylabel('Pivot Displacement (m)');
+title('Inverted Pendulum Cart Response: d2, d1, displacement state');
+hold on
+plot(t, x(:,6), 'LineWidth', 4, 'DisplayName', 'd_2 Reference Signal', 'Color', 'b');
+plot(t, x(:,1), 'LineWidth', 1.2, 'DisplayName', 'Pivot Displacement', 'Color', 'g');
+plot(t, x(:,5), 'LineWidth', 1.2, 'DisplayName', 'd_1 Disturbance', 'Color', 'r');
+hold off
+legend('show', 'Interpreter', 'latex');
+
+figure
+plot(t, x(:, 3), 'LineWidth', 1.2);
+grid on;
+xlabel('Time (s)');
+ylabel('Pendulum Angular Rotation (rad)');
+title('Inverted Pendulum Cart Response');
+
+figure %square wave disturbance d_1
+plot(t, x(:,5), 'LineWidth', 1.2);
+grid on;
+xlabel('Time (s)');
+ylabel('Disturbance Amplitude');
+title('Square-Wave Disturbance d_1');
+ylim([-d1_A*1.1, d1_A*1.1])
+%}
+
+
+% exportgraphics(fig(1), 'png/b2_resp.png', ...
+%     'Resolution', 300, ...
+%     'BackgroundColor', 'white', ...
+%     'Padding', 'figure');
+% 
+% exportgraphics(fig(2), 'png/b2_dist.png', ...
+%     'Resolution', 300, ...
+%     'BackgroundColor', 'white', ...
+%     'Padding', 'figure');
+% 
+% exportgraphics(fig(3), 'png/b2_input_zoom.png', ...
+%     'Resolution', 300, ...
+%     'BackgroundColor', 'white', ...
+%     'Padding', 'figure');
+
+%}
+
+
+
+
+%% Functions
+
+function [dxdt]  = odefun(t, x, ...
+    A, B, P, S, K, Pi, Gamma, d1_A, d1_T)
+
+    %odefun: linear system state transition function
+    %x = [s, s_dot, phi, phi_dot, d1, d2, d3]'
+
+    dxdt = zeros(7,1); 
+    
+    if mod(floor(t/d1_T),2) == 0 % d1 square wave 
+        x(5) = d1_A;
+    else
+        x(5) = -d1_A;
+    end    
+    u_k = K*x(1:4) + (Gamma - K*Pi)*x(5:7);
+    
+    dxdt(1:4) = A*x(1:4) + B*u_k + P*x(5:7);
+    dxdt(5:7) = S*x(5:7);
+end
+
+
+function [dxdt]  = NLodefun(t, x, ...
+    M, F, L, g, d_1_A, d_1_T, S, K, Pi, Gamma)
+
+    %NLodefun: nonlinear system state transition function
+    %x = [s, s_dot, phi, phi_dot, d1, d2, d3]'
+
+    dxdt = zeros(7,1); 
+    
+    %disp(mod(floor(t/d_1_T),2))
+    if mod(floor(t/d_1_T),2) == 0 % d_1 square wave 
+        x(5) = d_1_A;
+    else
+        x(5) = -d_1_A;
+    end
+    
+    u_k = K*x(1:4) + (Gamma - K*Pi)*x(5:7);
+    
+
+    dxdt(1) = x(2);
+    dxdt(2) = -F/M*x(2) + u_k/M + x(5)/M;
+    dxdt(3) = x(4);
+    dxdt(4) = g/L*sin(x(3)) - dxdt(2)/L*cos(x(3));
+
+    dxdt(5:7) = S*x(5:7);
+end
+
